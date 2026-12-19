@@ -1,13 +1,14 @@
-"""DuckDB schema and observation writes."""
+"""SQLite schema and observation writes."""
 
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import duckdb
 import numpy as np
 import pandas as pd
 
-DB_PATH = Path("data/db/wheat.duckdb")
+DB_PATH = Path("data/db/wheat.sqlite3")
 OBSERVATION_COLUMNS = (
     "series_id",
     "date",
@@ -19,38 +20,40 @@ OBSERVATION_COLUMNS = (
 )
 
 _SCHEMA = """
+BEGIN;
 CREATE TABLE IF NOT EXISTS series (
-    series_id VARCHAR PRIMARY KEY,
-    name VARCHAR NOT NULL,
-    unit VARCHAR NOT NULL,
-    frequency VARCHAR NOT NULL,
-    category VARCHAR NOT NULL,
-    description VARCHAR
+    series_id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    frequency TEXT NOT NULL,
+    category TEXT NOT NULL,
+    description TEXT
 );
 
 CREATE TABLE IF NOT EXISTS observations (
-    series_id VARCHAR NOT NULL,
-    date DATE NOT NULL,
-    value DOUBLE NOT NULL,
-    unit VARCHAR NOT NULL,
-    is_forecast BOOLEAN NOT NULL,
-    source_url VARCHAR NOT NULL,
-    loaded_at TIMESTAMP NOT NULL,
+    series_id TEXT NOT NULL,
+    date TEXT NOT NULL,
+    value REAL NOT NULL,
+    unit TEXT NOT NULL,
+    is_forecast INTEGER NOT NULL CHECK (is_forecast IN (0, 1)),
+    source_url TEXT NOT NULL,
+    loaded_at TEXT NOT NULL,
     PRIMARY KEY (series_id, date, is_forecast)
 );
+COMMIT;
 """
 
 
-def _connect(db_path: str | Path) -> duckdb.DuckDBPyConnection:
+def _connect(db_path: str | Path) -> sqlite3.Connection:
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    return duckdb.connect(str(path))
+    return sqlite3.connect(path)
 
 
 def init_db(db_path: str | Path = DB_PATH) -> None:
     """Create the database file and any missing tables."""
-    with _connect(db_path) as connection:
-        connection.execute(_SCHEMA)
+    with closing(_connect(db_path)) as connection:
+        connection.executescript(_SCHEMA)
 
 
 def _parse_datetime(values: pd.Series) -> pd.Series:
@@ -100,8 +103,10 @@ def _validated_observations(df: pd.DataFrame) -> pd.DataFrame:
     if not np.isfinite(values).all():
         raise ValueError("value must contain finite real numbers")
     rows["value"] = values
-    rows["date"] = _parse_datetime(rows["date"]).dt.date
-    rows["loaded_at"] = _parse_datetime(rows["loaded_at"])
+    rows["date"] = _parse_datetime(rows["date"]).dt.strftime("%Y-%m-%d")
+    rows["loaded_at"] = _parse_datetime(rows["loaded_at"]).dt.strftime(
+        "%Y-%m-%d %H:%M:%S.%f"
+    )
 
     return rows.drop_duplicates(
         subset=["series_id", "date", "is_forecast"], keep="last"
@@ -111,24 +116,26 @@ def _validated_observations(df: pd.DataFrame) -> pd.DataFrame:
 def upsert_observations(df: pd.DataFrame, db_path: str | Path = DB_PATH) -> None:
     """Insert or update a batch, keeping the last row for each key.
 
-    Timestamps are stored in UTC. Naive timestamps are interpreted as UTC.
+    Dates and UTC timestamps are stored as ISO text. Naive timestamps are
+    interpreted as UTC.
     """
     rows = _validated_observations(df)
     if rows.empty:
         return
 
-    with _connect(db_path) as connection:
-        connection.execute(_SCHEMA)
-        connection.register("incoming_observations", rows)
-        connection.execute("""
+    with closing(_connect(db_path)) as connection, connection:
+        connection.executescript(_SCHEMA)
+        connection.executemany(
+            """
             INSERT INTO observations (
                 series_id, date, value, unit, is_forecast, source_url, loaded_at
             )
-            SELECT series_id, date, value, unit, is_forecast, source_url, loaded_at
-            FROM incoming_observations
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (series_id, date, is_forecast) DO UPDATE SET
                 value = EXCLUDED.value,
                 unit = EXCLUDED.unit,
                 source_url = EXCLUDED.source_url,
                 loaded_at = EXCLUDED.loaded_at
-        """)
+            """,
+            rows.itertuples(index=False, name=None),
+        )

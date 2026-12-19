@@ -1,1 +1,1 @@
-"""Local DuckDB storage."""
+"""Local SQLite storage."""
