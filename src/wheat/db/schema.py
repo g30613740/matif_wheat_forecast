@@ -1,12 +1,15 @@
 """SQLite schema and observation writes."""
 
 import sqlite3
+from collections.abc import Iterable
 from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import numpy as np
 import pandas as pd
+
+from wheat.config import Series
 
 DB_PATH = Path("data/db/wheat.sqlite3")
 OBSERVATION_COLUMNS = (
@@ -113,11 +116,16 @@ def _validated_observations(df: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def upsert_observations(df: pd.DataFrame, db_path: str | Path = DB_PATH) -> None:
+def upsert_observations(
+    df: pd.DataFrame,
+    db_path: str | Path = DB_PATH,
+    *,
+    series_metadata: Iterable[Series] = (),
+) -> None:
     """Insert or update a batch, keeping the last row for each key.
 
     Dates and UTC timestamps are stored as ISO text. Naive timestamps are
-    interpreted as UTC.
+    interpreted as UTC. Optional series metadata is written in the same transaction.
     """
     rows = _validated_observations(df)
     if rows.empty:
@@ -125,6 +133,29 @@ def upsert_observations(df: pd.DataFrame, db_path: str | Path = DB_PATH) -> None
 
     with closing(_connect(db_path)) as connection, connection:
         connection.executescript(_SCHEMA)
+        connection.executemany(
+            """
+            INSERT INTO series (series_id, name, unit, frequency, category, description)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT (series_id) DO UPDATE SET
+                name = EXCLUDED.name,
+                unit = EXCLUDED.unit,
+                frequency = EXCLUDED.frequency,
+                category = EXCLUDED.category,
+                description = EXCLUDED.description
+            """,
+            (
+                (
+                    series.series_id,
+                    series.name,
+                    series.unit,
+                    series.frequency,
+                    series.category,
+                    series.description,
+                )
+                for series in series_metadata
+            ),
+        )
         connection.executemany(
             """
             INSERT INTO observations (

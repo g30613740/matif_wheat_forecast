@@ -10,8 +10,11 @@ setup:
 	$(VENV_PYTHON) -m pip install --upgrade pip
 	$(VENV_PYTHON) -m pip install -e '.[dev]'
 
+load-support:
+	$(VENV_PYTHON) -m wheat.parsers.support
+
 test:
 	$(VENV_PYTHON) -m pytest
 
-load-support collect parse-wasde db train forecast agent all:
+collect parse-wasde db train forecast agent all:
 	@echo "Цель '$@' ещё не реализована."

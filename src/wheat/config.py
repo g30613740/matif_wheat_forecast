@@ -1,6 +1,9 @@
 """Expected units and frequencies for the series catalog."""
 
 from dataclasses import dataclass
+from pathlib import Path
+
+SUPPORT_WORKBOOK = Path("support_data_v4.xlsx")
 
 
 @dataclass(frozen=True)
@@ -10,16 +13,44 @@ class Series:
     unit: str
     frequency: str
     source: str = "TODO"
+    category: str = "feature"
+    description: str | None = None
 
 
-TARGET = Series("matif_wheat", "MATIF wheat price", "USD/t", "monthly")
+TARGET = Series(
+    "matif_wheat",
+    "MATIF wheat price",
+    "USD/t",
+    "monthly",
+    source=SUPPORT_WORKBOOK.name,
+    category="target",
+)
 
 SUPPORT_SERIES = (
     TARGET,
-    Series("dxy", "US Dollar Index (DXY)", "index points", "monthly"),
-    Series("eur_usd", "EUR/USD exchange rate", "USD/EUR", "monthly"),
-    Series("urea", "Urea price", "USD/t", "monthly"),
-    Series("fao_food_price_index", "FAO Food Price Index", "index points", "monthly"),
+    Series(
+        "dxy",
+        "US Dollar Index (DXY)",
+        "index points",
+        "monthly",
+        source=SUPPORT_WORKBOOK.name,
+    ),
+    Series(
+        "eur_usd",
+        "EUR/USD exchange rate",
+        "USD/EUR",
+        "monthly",
+        source=SUPPORT_WORKBOOK.name,
+    ),
+    Series("urea", "Urea price", "USD/t", "monthly", source=SUPPORT_WORKBOOK.name),
+    Series(
+        "fao_food_price_index",
+        "FAO Food Price Index",
+        "index points",
+        "monthly",
+        source=SUPPORT_WORKBOOK.name,
+        description="Base period: 2014–2016 = 100.",
+    ),
 )
 
 COLLECT_SERIES = (
