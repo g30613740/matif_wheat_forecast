@@ -1,0 +1,22 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+*.session
+secrets/
+
+/data/raw/*
+!/data/raw/.gitkeep
+/data/db/*
+!/data/db/.gitkeep
+
+/support_data_v4.xlsx
+/Вопросы.txt
+/Описание вакансии.txt
+/Тестовое задание_v4.pdf
