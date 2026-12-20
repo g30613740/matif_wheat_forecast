@@ -15,6 +15,7 @@ CMO_FORECAST_URL = (
 )
 STEO_URL = "https://www.eia.gov/outlooks/steo/xls/STEO_m.xlsx"
 CBR_URL = "https://www.cbr.ru/scripts/XML_dynamic.asp"
+CBR_SURVEY_URL = "https://www.cbr.ru/Content/Document/File/144490/full.xlsx"
 FED_FUNDS_URL = "https://fred.stlouisfed.org/data/FEDFUNDS"
 WDI_URL = "https://api.worldbank.org/v2/country/WLD/indicator/"
 IMF_GDP_URL = "https://www.imf.org/external/datamapper/api/v1/NGDPD/WEOWORLD"
@@ -131,4 +132,13 @@ ANNUAL_COMMODITY_SERIES = tuple(
     if series.source == PINK_SHEET_URL
 )
 
-SERIES = SUPPORT_SERIES + COLLECT_SERIES + ANNUAL_COMMODITY_SERIES
+USD_RUB_ANNUAL = Series(
+    "usd_rub_annual",
+    "USD/RUB annual average",
+    "RUB/USD",
+    "annual",
+    CBR_SURVEY_URL,
+    description="Median analyst forecast in the latest Bank of Russia survey.",
+)
+
+SERIES = SUPPORT_SERIES + COLLECT_SERIES + ANNUAL_COMMODITY_SERIES + (USD_RUB_ANNUAL,)

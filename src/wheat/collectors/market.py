@@ -5,6 +5,7 @@ from calendar import month_abbr
 from collections import defaultdict
 from contextlib import closing
 from datetime import date, datetime
+from itertools import chain
 from pathlib import Path
 from statistics import mean
 from xml.etree import ElementTree
@@ -116,6 +117,36 @@ def read_usd_rub(path: Path) -> list[MarketRow]:
         ("usd_rub", period, mean(values), False)
         for period, values in sorted(month_rates.items())
     ]
+
+
+def read_usd_rub_forecast(path: Path) -> list[MarketRow]:
+    with closing(load_workbook(path, read_only=True, data_only=True)) as book:
+        rows = book["11"].values
+        if not any("RUB per USD, average for the year" in str(row[1]) for row in rows):
+            raise ValueError("Missing annual USD/RUB rate heading in the CBR survey")
+        header = next(row for row in rows if "Прогнозный период" in row)
+        period_column = header.index("Прогнозный период")
+        vintage, column = max(
+            (value, index)
+            for index, value in enumerate(header)
+            if isinstance(value, datetime)
+        )
+        first = next(row for row in rows if "Median" in row)
+        label_column = first.index("Median")
+        result = []
+        for row in chain((first,), rows):
+            if row[label_column] not in ("Median", None):
+                break
+            period, value = row[period_column], row[column]
+            if (
+                isinstance(period, datetime)
+                and period.year >= vintage.year
+                and value not in (None, "-")
+            ):
+                result.append(
+                    ("usd_rub_annual", date(period.year, 1, 1), float(value), True)
+                )
+        return result
 
 
 def read_fed_rate(path: Path) -> list[MarketRow]:

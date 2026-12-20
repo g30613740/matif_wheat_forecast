@@ -16,8 +16,10 @@ from wheat.collectors.market import (
     read_pink_sheet,
     read_steo_brent,
     read_usd_rub,
+    read_usd_rub_forecast,
 )
 from wheat.config import (
+    CBR_SURVEY_URL,
     CBR_URL,
     CMO_FORECAST_URL,
     FED_FUNDS_URL,
@@ -57,6 +59,7 @@ def collect(raw_dir: Path, db_path: Path, *, refresh: bool = False) -> int:
         (PINK_SHEET_URL, "pink-sheet-monthly.xlsx", read_pink_sheet),
         (CMO_FORECAST_URL, "cmo-october-2026.xlsx", read_cmo_forecasts),
         (STEO_URL, "eia-steo.xlsx", read_steo_brent),
+        (CBR_SURVEY_URL, "cbr-survey.xlsx", read_usd_rub_forecast),
         (f"{CBR_URL}?{cbr_query}", f"usd-rub-{last_complete_month}.xml", read_usd_rub),
         (FED_FUNDS_URL, "fedfunds.html", read_fed_rate),
     )
