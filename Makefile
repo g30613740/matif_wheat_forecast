@@ -16,8 +16,11 @@ load-support:
 collect:
 	$(VENV_PYTHON) -m wheat.collectors
 
+parse-wasde:
+	$(VENV_PYTHON) -m wheat.collectors.wasde
+
 test:
 	$(VENV_PYTHON) -m pytest
 
-parse-wasde db train forecast agent all:
+db train forecast agent all:
 	@echo "Цель '$@' ещё не реализована."
