@@ -5,8 +5,54 @@ from datetime import date
 import pytest
 from openpyxl import Workbook
 
-from wheat.db.wasde import Vintage, store_wasde
+from wheat.db.wasde import Vintage, load_wheat_revisions, store_wasde
 from wheat.parsers.wasde import Balance, read_report
+
+
+def test_wheat_revisions_use_latest_adjacent_reports_and_same_season(tmp_path):
+    db_path = tmp_path / "wheat.sqlite3"
+    records = [
+        ("2025-04-10", 2024, "projected", 35),
+        ("2025-05-10", 2024, "estimated", 34),
+        ("2025-05-12", 2024, "estimated", 33),
+        ("2025-05-12", 2025, "projected", 30),
+        ("2025-06-11", 2024, "estimated", 29),
+        ("2025-06-11", 2025, "projected", 32),
+        ("2025-08-12", 2025, "projected", 25),
+        ("2025-09-11", 2025, "projected", 26),
+        ("2025-10-10", 2025, "actual", 27),
+    ]
+    store_wasde(
+        (
+            Vintage(
+                "wheat_stocks_to_use",
+                year,
+                issued_on,
+                status,
+                stocks,
+                100,
+                "https://example.org/wasde",
+                "2025-12-01",
+            )
+            for issued_on, year, status, stocks in records
+        ),
+        db_path,
+    )
+
+    revisions = load_wheat_revisions(db_path)
+    assert revisions.index.strftime("%Y-%m-%d").tolist() == [
+        "2025-06-01",
+        "2025-07-01",
+        "2025-10-01",
+    ]
+    assert revisions["crop_year"].tolist() == [2024, 2025, 2025]
+    assert revisions["issued_on"].tolist() == ["2025-05-12", "2025-06-11", "2025-09-11"]
+    assert revisions["previous_issued_on"].tolist() == [
+        "2025-04-10",
+        "2025-05-12",
+        "2025-08-12",
+    ]
+    assert revisions["revision"].tolist() == [-2, 2, 1]
 
 
 def test_excel_report_uses_the_world_row_for_the_issue_month(tmp_path):

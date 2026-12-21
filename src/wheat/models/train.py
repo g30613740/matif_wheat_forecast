@@ -11,55 +11,77 @@ import pandas as pd
 from wheat.config import TARGET
 from wheat.db.prices import load_matif_prices
 from wheat.db.schema import DB_PATH
+from wheat.db.wasde import load_wheat_revisions
 from wheat.models.baseline import error_metrics
 
 EVALUATION_START = date(2015, 1, 1)
 HOLDOUT_START = date(2022, 1, 1)
 MIN_TRAIN_MONTHS = 60
 MODELS = ("naive", "seasonal", "ar1", "ar3")
+WASDE_MODELS = ("naive", "ar1", "ar1_wasde")
 
 
-def walk_forward(prices: pd.Series, *, start: date = EVALUATION_START) -> pd.DataFrame:
+def walk_forward(
+    prices: pd.Series,
+    *,
+    start: date = EVALUATION_START,
+    revisions: pd.Series | None = None,
+) -> pd.DataFrame:
     """Return actual and predicted prices on the same test months for all models."""
     prices = prices.asfreq("MS")
     change = prices.diff()
-    lags = ["lag1", "lag2", "lag3"]
     samples = pd.DataFrame(
-        {"actual": prices, "previous": prices.shift(), "change": change}
+        {
+            "actual": prices,
+            "previous": prices.shift(),
+            "change": change,
+            "lag1": change.shift(),
+        }
     )
-    for lag, column in enumerate(lags, start=1):
-        samples[column] = change.shift(lag)
+    regression_features = {"ar1": ["lag1"]}
+    if revisions is None:
+        samples["lag2"] = change.shift(2)
+        samples["lag3"] = change.shift(3)
+        regression_features["ar3"] = ["lag1", "lag2", "lag3"]
+        models = MODELS
+    else:
+        samples["revision"] = revisions
+        regression_features["ar1_wasde"] = ["lag1", "revision"]
+        models = WASDE_MODELS
     samples = samples.dropna()
 
     months = samples.index.month.to_numpy()
     changes = samples["change"].to_numpy()
-    design = np.column_stack([np.ones(len(samples)), samples[lags].to_numpy()])
+    designs = {
+        model: np.column_stack([np.ones(len(samples)), samples[features].to_numpy()])
+        for model, features in regression_features.items()
+    }
     first = max(MIN_TRAIN_MONTHS, samples.index.searchsorted(pd.Timestamp(start)))
     forecasts = []
     for index in range(first, len(samples)):
         historical_changes = changes[:index]
-        seasonal_changes = historical_changes[months[:index] == months[index]]
-        seasonal = seasonal_changes.mean() if seasonal_changes.size else 0.0
         previous = samples["previous"].iat[index]
-        predictions = [previous, previous + seasonal]
-        for width in (2, 4):
-            weights = np.linalg.lstsq(
-                design[:index, :width], historical_changes, rcond=None
-            )[0]
-            predictions.append(previous + design[index, :width] @ weights)
+        predictions = {"naive": previous}
+        if revisions is None:
+            seasonal_changes = historical_changes[months[:index] == months[index]]
+            seasonal = seasonal_changes.mean() if seasonal_changes.size else 0.0
+            predictions["seasonal"] = previous + seasonal
+        for model, design in designs.items():
+            weights = np.linalg.lstsq(design[:index], historical_changes, rcond=None)[0]
+            predictions[model] = previous + design[index] @ weights
         forecasts.append(predictions)
 
     evaluated = samples.iloc[first:]
-    result = pd.DataFrame(forecasts, index=evaluated.index, columns=MODELS)
+    result = pd.DataFrame(forecasts, index=evaluated.index, columns=models)
     result.insert(0, "actual", evaluated["actual"])
     return result
 
 
 def comparison_metrics(forecasts: pd.DataFrame) -> pd.DataFrame:
-    errors = forecasts[list(MODELS)].subtract(forecasts["actual"], axis=0)
+    errors = forecasts.drop(columns="actual").subtract(forecasts["actual"], axis=0)
     return pd.DataFrame(
-        [error_metrics(errors[model]) for model in MODELS],
-        index=MODELS,
+        [error_metrics(errors[model]) for model in errors],
+        index=errors.columns,
         columns=["MAE", "RMSE"],
     )
 
@@ -71,11 +93,18 @@ def main() -> None:
     parser.add_argument(
         "--holdout-start", type=date.fromisoformat, default=HOLDOUT_START
     )
+    parser.add_argument(
+        "--wasde",
+        action="store_true",
+        help="compare models with and without WASDE revisions",
+    )
     args = parser.parse_args()
     if args.start >= args.holdout_start:
         parser.error("--start must precede --holdout-start")
     try:
-        forecasts = walk_forward(load_matif_prices(args.db), start=args.start)
+        prices = load_matif_prices(args.db)
+        revisions = load_wheat_revisions(args.db)["revision"] if args.wasde else None
+        forecasts = walk_forward(prices, start=args.start, revisions=revisions)
     except (sqlite3.Error, ValueError) as error:
         parser.error(f"Cannot evaluate MATIF observations from {args.db}: {error}")
 

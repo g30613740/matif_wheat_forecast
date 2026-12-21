@@ -1,12 +1,15 @@
 """Persist release-specific WASDE balances and the latest annual values."""
 
+import sqlite3
 from collections.abc import Iterable
 from contextlib import closing
 from pathlib import Path
 from typing import NamedTuple
 
+import pandas as pd
+
 from wheat.config import SERIES, WASDE_ARCHIVE_URL
-from wheat.db.schema import _SCHEMA, _connect, _upsert_series
+from wheat.db.schema import _SCHEMA, DB_PATH, _connect, _upsert_series
 
 
 class Vintage(NamedTuple):
@@ -33,6 +36,53 @@ CREATE TABLE IF NOT EXISTS wasde_releases (
     PRIMARY KEY (series_id, crop_year, issued_on)
 );
 """
+
+
+def load_wheat_revisions(db_path: Path = DB_PATH) -> pd.DataFrame:
+    """Compare the newest common season in adjacent months' wheat reports."""
+    uri = f"{db_path.resolve().as_uri()}?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as connection:
+        rows = connection.execute("""
+            WITH wheat AS (
+                SELECT crop_year, issued_on, status,
+                       100.0 * ending_stocks_mmt / domestic_use_mmt AS ratio
+                FROM wasde_releases
+                WHERE series_id = 'wheat_stocks_to_use'
+            ), monthly AS (
+                SELECT date(issued_on, 'start of month') AS month,
+                       max(issued_on) AS issued_on
+                FROM wheat
+                GROUP BY month
+            ), revisions AS (
+                SELECT date(latest.month, '+1 month') AS forecast_month,
+                       latest.issued_on AS issued_on, earlier.issued_on AS previous_issued_on,
+                       current.crop_year, current.ratio - previous.ratio AS revision,
+                       row_number() OVER (
+                           PARTITION BY latest.month ORDER BY current.crop_year DESC
+                       ) AS recency
+                FROM monthly AS latest
+                JOIN monthly AS earlier ON earlier.month = date(latest.month, '-1 month')
+                JOIN wheat AS current ON current.issued_on = latest.issued_on
+                JOIN wheat AS previous ON previous.issued_on = earlier.issued_on
+                    AND previous.crop_year = current.crop_year
+                WHERE current.status <> 'actual' AND previous.status <> 'actual'
+            )
+            SELECT forecast_month, issued_on, previous_issued_on, crop_year, revision
+            FROM revisions
+            WHERE recency = 1
+            ORDER BY forecast_month
+            """).fetchall()
+    revisions = pd.DataFrame(
+        rows,
+        columns=[
+            "forecast_month",
+            "issued_on",
+            "previous_issued_on",
+            "crop_year",
+            "revision",
+        ],
+    )
+    return revisions.set_index(pd.to_datetime(revisions.pop("forecast_month")))
 
 
 def store_wasde(vintages: Iterable[Vintage], db_path: Path) -> None:
