@@ -15,6 +15,7 @@ secrets/
 !/data/raw/.gitkeep
 /data/db/*
 !/data/db/.gitkeep
+/data/processed/matif_baseline.csv
 
 /support_data_v4.xlsx
 /Вопросы.txt
