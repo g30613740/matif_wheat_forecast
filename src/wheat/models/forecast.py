@@ -1,9 +1,10 @@
-"""Produce a flat monthly MATIF forecast using the latest observed price."""
+"""Produce a flat MATIF forecast and a calendar-year price average."""
 
 import argparse
 import csv
 import sqlite3
 from datetime import date
+from decimal import ROUND_HALF_EVEN, Decimal
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import NamedTuple
@@ -23,9 +24,20 @@ class MonthlyForecast(NamedTuple):
     price: float
 
 
+class AnnualAverage(NamedTuple):
+    year: int
+    observed_month: date
+    price: Decimal
+    actual_months: int
+    forecast_months: int
+
+
 def forecast_next_month(db_path: Path = DB_PATH) -> MonthlyForecast:
     """Use the final observed monthly price for the following calendar month."""
-    prices = load_matif_prices(db_path)
+    return _next_month(load_matif_prices(db_path))
+
+
+def _next_month(prices: pd.Series) -> MonthlyForecast:
     observed = prices.last_valid_index()
     if observed is None:
         raise ValueError("В базе нет фактических среднемесячных цен MATIF")
@@ -42,6 +54,26 @@ def forecast_path(through: date, db_path: Path = DB_PATH) -> list[MonthlyForecas
         raise ValueError(f"Конечный месяц должен быть не раньше {first.month:%Y-%m}")
     months = pd.date_range(first.month, through, freq="MS")
     return [first._replace(month=month.date()) for month in months]
+
+
+def annual_average(year: int, db_path: Path = DB_PATH) -> AnnualAverage:
+    """Average each observed month and the baseline prices for future months."""
+    prices = load_matif_prices(db_path)
+    first = _next_month(prices)
+    months = pd.date_range(date(year, 1, 1), periods=12, freq="MS")
+    actuals = prices.reindex(months[months < pd.Timestamp(first.month)])
+    missing = actuals[actuals.isna()]
+    if not missing.empty:
+        labels = ", ".join(missing.index.strftime("%Y-%m"))
+        raise ValueError(f"Нет фактических цен MATIF за месяцы: {labels}")
+
+    forecast_months = len(months) - len(actuals)
+    actual_total = sum((Decimal(str(price)) for price in actuals), Decimal(0))
+    forecast_total = forecast_months * Decimal(str(first.price))
+    price = (actual_total + forecast_total) / len(months)
+    return AnnualAverage(
+        year, first.observed_month, price, len(actuals), forecast_months
+    )
 
 
 def write_baseline_csv(forecasts: list[MonthlyForecast], destination: Path) -> None:
@@ -76,11 +108,33 @@ def write_baseline_csv(forecasts: list[MonthlyForecast], destination: Path) -> N
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=DB_PATH)
-    parser.add_argument(
+    period = parser.add_mutually_exclusive_group()
+    period.add_argument(
         "--through", metavar="YYYY-MM", help="last forecast month, inclusive"
+    )
+    period.add_argument(
+        "--year", type=int, metavar="YYYY", help="calendar-year average"
     )
     parser.add_argument("--output", type=Path, help="forecast CSV destination")
     args = parser.parse_args()
+    if args.year is not None:
+        if args.output is not None:
+            parser.error("--output доступен для помесячного прогноза")
+        try:
+            average = annual_average(args.year, args.db)
+        except (sqlite3.Error, OSError, ValueError) as error:
+            parser.error(str(error))
+        price = average.price.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
+        print(f"Средняя цена MATIF за {average.year} год — {price} {TARGET.unit}")
+        print(
+            f"Фактических месяцев — {average.actual_months}, прогнозных — {average.forecast_months}"
+        )
+        if average.forecast_months:
+            print(
+                f"Основа прогноза — фактическая цена за {average.observed_month:%Y-%m}"
+            )
+        return
+
     try:
         if args.through is None:
             forecasts = [forecast_next_month(args.db)]

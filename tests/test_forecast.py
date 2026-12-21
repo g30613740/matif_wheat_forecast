@@ -1,12 +1,15 @@
 import csv
 from datetime import date
+from decimal import Decimal
 
 import pandas as pd
 import pytest
 
 from wheat.db.schema import OBSERVATION_COLUMNS, upsert_observations
 from wheat.models.forecast import (
+    AnnualAverage,
     MonthlyForecast,
+    annual_average,
     forecast_next_month,
     forecast_path,
     write_baseline_csv,
@@ -58,3 +61,31 @@ def test_forecast_path_exports_every_month_with_the_same_observed_price(
     assert {row["unit"] for row in rows} == {"USD/t"}
     with pytest.raises(ValueError, match="не раньше 2026-01"):
         forecast_path(date(2025, 12, 1), forecast_db)
+
+
+def test_annual_average_uses_actuals_then_baseline(forecast_db):
+    data = pd.DataFrame(
+        [
+            ("matif_wheat", month, price, "USD/t", forecast, "file:///x", "2026-03-01")
+            for month, price, forecast in [
+                ("2026-01-01", 209.58, False),
+                ("2026-02-01", 222, False),
+                ("2026-03-01", 230, True),
+            ]
+        ],
+        columns=OBSERVATION_COLUMNS,
+    )
+    upsert_observations(data, forecast_db)
+
+    origin = date(2026, 2, 1)
+    assert annual_average(2026, forecast_db) == AnnualAverage(
+        2026, origin, Decimal("220.965"), 2, 10
+    )
+    assert annual_average(2028, forecast_db) == AnnualAverage(
+        2028, origin, Decimal(222), 0, 12
+    )
+
+
+def test_annual_average_requires_all_past_months(forecast_db):
+    with pytest.raises(ValueError, match="Нет фактических цен MATIF.*2025-11"):
+        annual_average(2025, forecast_db)
