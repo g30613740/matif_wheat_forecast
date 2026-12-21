@@ -33,7 +33,9 @@ class AgentState(TypedDict, total=False):
     answer: str
 
 
-def build_agent(model: BaseChatModel, db_path: Path = DB_PATH):
+def build_agent(
+    model: BaseChatModel, db_path: Path = DB_PATH, forecast_csv: Path | None = None
+):
     planner = model.with_structured_output(ModelIntent, method="json_schema")
 
     def plan(state: AgentState) -> AgentState:
@@ -49,12 +51,12 @@ def build_agent(model: BaseChatModel, db_path: Path = DB_PATH):
         request = None
         try:
             request = grounded_request(state["question"], state["model_intent"])
-            answer = answer_request(request, db_path)
+            answer = answer_request(request, db_path, forecast_csv)
         except ValueError as error:
             answer = str(error)
         except (sqlite3.Error, OSError):
             answer = (
-                "Не удалось прочитать базу данных MATIF. Проверьте загрузку данных."
+                "Не удалось прочитать данные MATIF. Проверьте базу и файл прогноза."
             )
         return {"request": request, "answer": answer}
 

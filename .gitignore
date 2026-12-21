@@ -16,6 +16,8 @@ secrets/
 /data/db/*
 !/data/db/.gitkeep
 /data/processed/matif_baseline.csv
+/data/processed/matif_factor_backtest.csv
+/data/processed/matif_forecast.csv
 
 /support_data_v4.xlsx
 /Вопросы.txt

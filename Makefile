@@ -2,8 +2,9 @@
 
 PYTHON ?= python3
 VENV_PYTHON := .venv/bin/python
+FORECAST_CSV := data/processed/matif_forecast.csv
 
-.PHONY: setup load-support collect parse-wasde backtest backtest-horizons backtest-annual backtest-brent backtest-fx db train train-wasde forecast forecast-path agent test all
+.PHONY: setup load-support collect parse-wasde backtest backtest-horizons backtest-annual backtest-brent backtest-fx backtest-factors db train train-wasde forecast forecast-path agent test all
 
 setup:
 	$(PYTHON) -m venv .venv
@@ -34,6 +35,9 @@ backtest-brent:
 backtest-fx:
 	$(VENV_PYTHON) -m wheat.models.fx
 
+backtest-factors:
+	$(VENV_PYTHON) -m wheat.models.factors
+
 train:
 	$(VENV_PYTHON) -m wheat.models.train
 
@@ -44,13 +48,13 @@ forecast:
 	$(VENV_PYTHON) -m wheat.models.forecast
 
 forecast-path:
-	$(VENV_PYTHON) -m wheat.models.forecast --through 2030-12
+	$(VENV_PYTHON) -m wheat.models.factor_path --output $(FORECAST_CSV)
 
 db:
 	$(VENV_PYTHON) -c 'from wheat.db.schema import init_db; init_db()'
 
 agent:
-	$(VENV_PYTHON) -m wheat.agent
+	$(VENV_PYTHON) -m wheat.agent --forecast $(FORECAST_CSV)
 
 test:
 	$(VENV_PYTHON) -m pytest

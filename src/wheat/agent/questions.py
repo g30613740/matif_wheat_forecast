@@ -25,6 +25,8 @@ END_DATE = re.compile(r"\b(?:до|through|until)\b")
 NEXT_MONTH = re.compile(r"\b(?:следующ\w* месяц\w*|next month)\b")
 BRENT = re.compile(r"\b(?:brent|брент[а-я]*)\b")
 AVERAGE = re.compile(r"\b(?:средн(?:яя|юю|ей|ее|ем)|average|mean)\b")
+WHEAT = re.compile(r"\b(?:matif|пшениц\w*|wheat)\b")
+PRICE = re.compile(r"\b(?:цен\w*|стоить|стоит|price)\b")
 SHOCK = re.compile(r"\b(?:если|what if|shock)\b")
 OTHER_COMMODITY = re.compile(r"\b(?:кукуруз\w*|corn|maize|соя|сои|soybeans)\b")
 DECLINE = re.compile(
@@ -62,8 +64,11 @@ def grounded_request(question: str, selected: Intent) -> ForecastRequest:
     explicit_monthly = through or named_month or iso_month or NEXT_MONTH.search(text)
     if AVERAGE.search(text) or (selected == "annual" and not explicit_monthly):
         return ForecastRequest(intent="annual", year=year)
-    if selected == "unsupported" and not re.search(
-        r"\b(?:прогноз\w*|forecast)\b", text
+    dated_wheat_price = explicit_monthly and WHEAT.search(text) and PRICE.search(text)
+    if (
+        selected == "unsupported"
+        and not dated_wheat_price
+        and not re.search(r"\b(?:прогноз\w*|forecast)\b", text)
     ):
         return ForecastRequest(intent="unsupported")
 

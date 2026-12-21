@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from wheat.agent.graph import build_agent
 from wheat.db.schema import DB_PATH
+from wheat.models.factor_path import FORECAST_CSV
 
 
 def configured_model() -> ChatOpenAI:
@@ -48,11 +49,12 @@ def main() -> None:
         "--batch", type=Path, help="read one question per line and print JSONL"
     )
     parser.add_argument("--db", type=Path, default=DB_PATH)
+    parser.add_argument("--forecast", type=Path, default=FORECAST_CSV)
     args = parser.parse_args()
     if args.question is not None and args.batch is not None:
         parser.error("Передайте один вопрос или файл вопросов.")
     try:
-        agent = build_agent(configured_model(), args.db)
+        agent = build_agent(configured_model(), args.db, args.forecast)
         if args.batch is not None:
             for line in args.batch.read_text(encoding="utf-8").splitlines():
                 if question := line.strip():
