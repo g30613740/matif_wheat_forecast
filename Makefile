@@ -28,8 +28,11 @@ train:
 train-wasde:
 	$(VENV_PYTHON) -m wheat.models.train --wasde
 
+forecast:
+	$(VENV_PYTHON) -m wheat.models.forecast
+
 test:
 	$(VENV_PYTHON) -m pytest
 
-db forecast agent all:
+db agent all:
 	@echo "Цель '$@' ещё не реализована."
