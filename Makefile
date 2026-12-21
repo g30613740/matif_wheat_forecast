@@ -3,7 +3,7 @@
 PYTHON ?= python3
 VENV_PYTHON := .venv/bin/python
 
-.PHONY: setup load-support collect parse-wasde backtest db train train-wasde forecast agent test all
+.PHONY: setup load-support collect parse-wasde backtest backtest-horizons db train train-wasde forecast agent test all
 
 setup:
 	$(PYTHON) -m venv .venv
@@ -21,6 +21,9 @@ parse-wasde:
 
 backtest:
 	$(VENV_PYTHON) -m wheat.models.baseline
+
+backtest-horizons:
+	$(VENV_PYTHON) -m wheat.models.horizons
 
 train:
 	$(VENV_PYTHON) -m wheat.models.train

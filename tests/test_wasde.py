@@ -46,6 +46,7 @@ def test_wheat_revisions_use_latest_adjacent_reports_and_same_season(tmp_path):
         "2025-10-01",
     ]
     assert revisions["crop_year"].tolist() == [2024, 2025, 2025]
+    assert revisions["ratio"].tolist() == [33, 32, 26]
     assert revisions["issued_on"].tolist() == ["2025-05-12", "2025-06-11", "2025-09-11"]
     assert revisions["previous_issued_on"].tolist() == [
         "2025-04-10",

@@ -56,7 +56,8 @@ def load_wheat_revisions(db_path: Path = DB_PATH) -> pd.DataFrame:
             ), revisions AS (
                 SELECT date(latest.month, '+1 month') AS forecast_month,
                        latest.issued_on AS issued_on, earlier.issued_on AS previous_issued_on,
-                       current.crop_year, current.ratio - previous.ratio AS revision,
+                       current.crop_year, current.ratio,
+                       current.ratio - previous.ratio AS revision,
                        row_number() OVER (
                            PARTITION BY latest.month ORDER BY current.crop_year DESC
                        ) AS recency
@@ -67,7 +68,7 @@ def load_wheat_revisions(db_path: Path = DB_PATH) -> pd.DataFrame:
                     AND previous.crop_year = current.crop_year
                 WHERE current.status <> 'actual' AND previous.status <> 'actual'
             )
-            SELECT forecast_month, issued_on, previous_issued_on, crop_year, revision
+            SELECT forecast_month, issued_on, previous_issued_on, crop_year, ratio, revision
             FROM revisions
             WHERE recency = 1
             ORDER BY forecast_month
@@ -79,6 +80,7 @@ def load_wheat_revisions(db_path: Path = DB_PATH) -> pd.DataFrame:
             "issued_on",
             "previous_issued_on",
             "crop_year",
+            "ratio",
             "revision",
         ],
     )
