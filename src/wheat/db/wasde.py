@@ -38,6 +38,31 @@ CREATE TABLE IF NOT EXISTS wasde_releases (
 """
 
 
+def load_latest_season_ratios(db_path: Path = DB_PATH) -> pd.DataFrame:
+    """Return the newest season in each commodity's individual WASDE release."""
+    uri = f"{db_path.resolve().as_uri()}?mode=ro"
+    columns = ["issued_on", "series_id", "ratio"]
+    with closing(sqlite3.connect(uri, uri=True)) as connection:
+        if not connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'wasde_releases'"
+        ).fetchone():
+            return pd.DataFrame(columns=columns)
+        rows = connection.execute("""
+            SELECT issued_on, series_id, ratio
+            FROM (
+                SELECT issued_on, series_id,
+                       100.0 * ending_stocks_mmt / domestic_use_mmt AS ratio,
+                       row_number() OVER (
+                           PARTITION BY issued_on, series_id ORDER BY crop_year DESC
+                       ) AS recency
+                FROM wasde_releases
+            )
+            WHERE recency = 1
+            ORDER BY issued_on, series_id
+            """).fetchall()
+    return pd.DataFrame(rows, columns=columns)
+
+
 def load_wheat_revisions(db_path: Path = DB_PATH) -> pd.DataFrame:
     """Compare the newest common season in adjacent months' wheat reports."""
     uri = f"{db_path.resolve().as_uri()}?mode=ro"
