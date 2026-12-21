@@ -22,8 +22,11 @@ parse-wasde:
 backtest:
 	$(VENV_PYTHON) -m wheat.models.baseline
 
+train:
+	$(VENV_PYTHON) -m wheat.models.train
+
 test:
 	$(VENV_PYTHON) -m pytest
 
-db train forecast agent all:
+db forecast agent all:
 	@echo "Цель '$@' ещё не реализована."

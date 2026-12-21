@@ -2,7 +2,7 @@
 
 import argparse
 import sqlite3
-from contextlib import closing
+from collections.abc import Iterable
 from datetime import date
 from math import sqrt
 from pathlib import Path
@@ -10,6 +10,7 @@ from statistics import mean
 from typing import NamedTuple
 
 from wheat.config import TARGET
+from wheat.db.prices import load_matif_prices
 from wheat.db.schema import DB_PATH
 
 
@@ -23,22 +24,21 @@ def previous_month_backtest(
     db_path: Path = DB_PATH, *, start: date = date.min
 ) -> list[Prediction]:
     """Return ordered predictions for adjacent months with observed prices."""
-    uri = f"{db_path.resolve().as_uri()}?mode=ro"
-    with closing(sqlite3.connect(uri, uri=True)) as connection:
-        rows = connection.execute(
-            """
-            SELECT target.date, target.value, previous.value
-            FROM observations AS target
-            JOIN observations AS previous
-              ON previous.series_id = target.series_id
-             AND previous.date = date(target.date, '-1 month')
-             AND previous.is_forecast = 0
-            WHERE target.series_id = ? AND target.is_forecast = 0 AND target.date >= ?
-            ORDER BY target.date
-            """,
-            (TARGET.series_id, start.isoformat()),
-        )
-        return [Prediction(*row) for row in rows]
+    prices = load_matif_prices(db_path)
+    pairs = prices.to_frame("actual").assign(predicted=prices.shift()).dropna()
+    return [
+        Prediction(month.date().isoformat(), actual, predicted)
+        for month, actual, predicted in pairs.itertuples()
+        if month.date() >= start
+    ]
+
+
+def error_metrics(errors: Iterable[float]) -> tuple[float, float]:
+    """Return mean absolute error and root mean squared error."""
+    values = list(errors)
+    return mean(abs(error) for error in values), sqrt(
+        mean(error**2 for error in values)
+    )
 
 
 def main() -> None:
@@ -48,16 +48,14 @@ def main() -> None:
     args = parser.parse_args()
     try:
         predictions = previous_month_backtest(args.db, start=args.start)
-    except sqlite3.Error as error:
+    except (sqlite3.Error, ValueError) as error:
         parser.error(f"Cannot read MATIF observations from {args.db}: {error}")
     if not predictions:
         parser.error(
             "No adjacent months with observed MATIF prices in the selected range"
         )
 
-    errors = [row.actual - row.predicted for row in predictions]
-    mae = mean(abs(error) for error in errors)
-    rmse = sqrt(mean(error**2 for error in errors))
+    mae, rmse = error_metrics(row.actual - row.predicted for row in predictions)
     print(
         f"MATIF, one-month forecast, {predictions[0].month} to {predictions[-1].month}"
     )
