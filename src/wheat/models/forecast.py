@@ -152,11 +152,11 @@ def main() -> None:
     forecast = forecasts[0]
     if args.through is None:
         print(
-            f"Прогноз MATIF на {forecast.month:%Y-%m} — {forecast.price:.2f} {TARGET.unit}"
+            f"Наивный прогноз MATIF на {forecast.month:%Y-%m} — {forecast.price:.2f} {TARGET.unit}"
         )
     else:
         print(
-            f"Базовая траектория MATIF с {forecast.month:%Y-%m} по {forecasts[-1].month:%Y-%m}"
+            f"Помесячный наивный прогноз MATIF с {forecast.month:%Y-%m} по {forecasts[-1].month:%Y-%m}"
         )
         print(
             f"Прогнозов — {len(forecasts)}, цена в каждом месяце — {forecast.price:.2f} {TARGET.unit}"

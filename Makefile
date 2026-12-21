@@ -43,8 +43,18 @@ forecast:
 forecast-path:
 	$(VENV_PYTHON) -m wheat.models.forecast --through 2030-12
 
+db:
+	$(VENV_PYTHON) -c 'from wheat.db.schema import init_db; init_db()'
+
+agent:
+	$(VENV_PYTHON) -m wheat.agent
+
 test:
 	$(VENV_PYTHON) -m pytest
 
-db agent all:
-	@echo "Цель '$@' ещё не реализована."
+all:
+	$(MAKE) load-support
+	$(MAKE) collect
+	$(MAKE) parse-wasde
+	$(MAKE) forecast-path
+	$(MAKE) agent

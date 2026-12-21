@@ -4,6 +4,7 @@ import argparse
 import sqlite3
 from datetime import date
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -21,6 +22,16 @@ from wheat.models.train import (
 BRENT_LAG_MONTHS = 2
 EXAMPLE_SHOCK = 0.20
 MODELS = ("naive", "matif", "matif_brent")
+
+
+class BrentScenario(NamedTuple):
+    shock_percent: float
+    observed_month: date
+    reference_price: float
+    change_points: float
+    price_difference: float
+    history_months: int
+    extrapolation: bool
 
 
 def brent_samples(
@@ -50,6 +61,35 @@ def brent_samples(
 def _design(samples: pd.DataFrame) -> np.ndarray:
     return np.column_stack(
         [np.ones(len(samples)), samples[["matif_lag", "brent_change"]].to_numpy()]
+    )
+
+
+def _brent_coefficient(samples: pd.DataFrame) -> float:
+    weights = np.linalg.lstsq(_design(samples), samples["matif_change"], rcond=None)[0]
+    return float(weights[-1])
+
+
+def brent_scenario(shock_percent: float, db_path: Path = DB_PATH) -> BrentScenario:
+    """Compare a same-month Brent shock with a flat Brent price."""
+    if not np.isfinite(shock_percent) or shock_percent <= -100:
+        raise ValueError("Изменение Brent должно быть конечным и больше −100%.")
+    prices = load_matif_prices(db_path).dropna()
+    brent = load_monthly_prices("brent", db_path)
+    samples = brent_samples(prices, brent, lag_months=0)
+    if len(samples) < MIN_TRAIN_MONTHS:
+        raise ValueError("В базе недостаточно общей истории Brent и MATIF для расчёта.")
+    shock = shock_percent / 100
+    spread = _brent_coefficient(samples) * shock
+    changes = samples["brent_change"]
+    reference = float(prices.iat[-1])
+    return BrentScenario(
+        shock_percent,
+        prices.index[-1].date(),
+        reference,
+        spread * 100,
+        spread * reference,
+        len(samples),
+        not changes.min() <= shock <= changes.max(),
     )
 
 
@@ -118,8 +158,7 @@ def main() -> None:
         ("Since 2022", conditional.loc[conditional.index >= boundary]),
         ("Full history", conditional),
     ):
-        weights = np.linalg.lstsq(_design(group), group["matif_change"], rcond=None)[0]
-        spread = weights[-1] * EXAMPLE_SHOCK
+        spread = _brent_coefficient(group) * EXAMPLE_SHOCK
         large_rises = group["brent_change"].ge(EXAMPLE_SHOCK).sum()
         print(
             f"{label}, {len(group)} months, {large_rises} Brent rises of at least 20%: "
