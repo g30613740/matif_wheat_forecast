@@ -40,5 +40,7 @@ def load_factor_history(db_path: Path = DB_PATH) -> pd.DataFrame:
     for series_id in WASDE_FACTORS:
         reports = releases.loc[releases["series_id"] == series_id]
         ratios = reports.set_index(pd.to_datetime(reports["issued_on"]))["ratio"]
-        features[series_id] = ratios.reindex(cutoff_dates, method="ffill").astype(float).to_numpy()
+        features[series_id] = (
+            ratios.reindex(cutoff_dates, method="ffill").astype(float).to_numpy()
+        )
     return features

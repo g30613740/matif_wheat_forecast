@@ -3,6 +3,7 @@
 import argparse
 import csv
 import sqlite3
+from collections.abc import Iterable, Mapping
 from datetime import date
 from decimal import ROUND_HALF_EVEN, Decimal
 from pathlib import Path
@@ -34,10 +35,10 @@ class AnnualAverage(NamedTuple):
 
 def forecast_next_month(db_path: Path = DB_PATH) -> MonthlyForecast:
     """Use the final observed monthly price for the following calendar month."""
-    return _next_month(load_matif_prices(db_path))
+    return next_month_from_prices(load_matif_prices(db_path))
 
 
-def _next_month(prices: pd.Series) -> MonthlyForecast:
+def next_month_from_prices(prices: pd.Series) -> MonthlyForecast:
     observed = prices.last_valid_index()
     if observed is None:
         raise ValueError("В базе нет фактических среднемесячных цен MATIF")
@@ -56,10 +57,15 @@ def forecast_path(through: date, db_path: Path = DB_PATH) -> list[MonthlyForecas
     return [first._replace(month=month.date()) for month in months]
 
 
-def annual_average(year: int, db_path: Path = DB_PATH) -> AnnualAverage:
-    """Average each observed month and the baseline prices for future months."""
+def annual_average(
+    year: int,
+    db_path: Path = DB_PATH,
+    *,
+    forecast_prices: Mapping[date, Decimal] | None = None,
+) -> AnnualAverage:
+    """Average actuals and the supplied forecasts, defaulting to the naive price."""
     prices = load_matif_prices(db_path)
-    first = _next_month(prices)
+    first = next_month_from_prices(prices)
     months = pd.date_range(date(year, 1, 1), periods=12, freq="MS")
     actuals = prices.reindex(months[months < pd.Timestamp(first.month)])
     missing = actuals[actuals.isna()]
@@ -67,17 +73,44 @@ def annual_average(year: int, db_path: Path = DB_PATH) -> AnnualAverage:
         labels = ", ".join(missing.index.strftime("%Y-%m"))
         raise ValueError(f"Нет фактических цен MATIF за месяцы: {labels}")
 
-    forecast_months = len(months) - len(actuals)
+    future = months[months >= pd.Timestamp(first.month)].date
     actual_total = sum((Decimal(str(price)) for price in actuals), Decimal(0))
-    forecast_total = forecast_months * Decimal(str(first.price))
+    if forecast_prices is None:
+        forecast_total = len(future) * Decimal(str(first.price))
+    else:
+        missing_months = [
+            f"{month:%Y-%m}" for month in future if month not in forecast_prices
+        ]
+        if missing_months:
+            raise ValueError(
+                f"Нет прогноза MATIF за месяцы: {', '.join(missing_months)}"
+            )
+        forecast_total = sum((forecast_prices[month] for month in future), Decimal(0))
     price = (actual_total + forecast_total) / len(months)
-    return AnnualAverage(
-        year, first.observed_month, price, len(actuals), forecast_months
-    )
+    return AnnualAverage(year, first.observed_month, price, len(actuals), len(future))
 
 
 def write_baseline_csv(forecasts: list[MonthlyForecast], destination: Path) -> None:
-    """Write the baseline result without leaving a partial file on failure."""
+    write_csv(
+        destination,
+        ["forecast_month", "price", "unit", "observed_month", "method"],
+        (
+            (
+                f"{row.month:%Y-%m}",
+                row.price,
+                TARGET.unit,
+                f"{row.observed_month:%Y-%m}",
+                "naive",
+            )
+            for row in forecasts
+        ),
+    )
+
+
+def write_csv(
+    destination: Path, header: Iterable[str], rows: Iterable[Iterable]
+) -> None:
+    """Replace a CSV only after the new contents have been written completely."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
@@ -86,19 +119,8 @@ def write_baseline_csv(forecasts: list[MonthlyForecast], destination: Path) -> N
         ) as output:
             temporary = Path(output.name)
             writer = csv.writer(output)
-            writer.writerow(
-                ["forecast_month", "price", "unit", "observed_month", "method"]
-            )
-            writer.writerows(
-                (
-                    f"{row.month:%Y-%m}",
-                    row.price,
-                    TARGET.unit,
-                    f"{row.observed_month:%Y-%m}",
-                    "naive",
-                )
-                for row in forecasts
-            )
+            writer.writerow(header)
+            writer.writerows(rows)
         temporary.replace(destination)
     finally:
         if temporary is not None:
