@@ -4,7 +4,7 @@ PYTHON ?= python3
 VENV_PYTHON := .venv/bin/python
 FORECAST_CSV := data/processed/matif_forecast.csv
 
-.PHONY: setup load-support collect parse-wasde backtest backtest-horizons backtest-annual backtest-brent backtest-fx backtest-factors db train train-wasde forecast forecast-path agent test all
+.PHONY: setup load-support collect collect-matif-futures parse-wasde backtest backtest-horizons backtest-annual backtest-brent backtest-fx backtest-factors backtest-models backtest-futures db train train-wasde forecast forecast-path agent test all
 
 setup:
 	$(PYTHON) -m venv .venv
@@ -16,6 +16,9 @@ load-support:
 
 collect:
 	$(VENV_PYTHON) -m wheat.collectors
+
+collect-matif-futures:
+	$(VENV_PYTHON) -m wheat.collectors.matif_futures
 
 parse-wasde:
 	$(VENV_PYTHON) -m wheat.collectors.wasde
@@ -37,6 +40,12 @@ backtest-fx:
 
 backtest-factors:
 	$(VENV_PYTHON) -m wheat.models.factors
+
+backtest-models:
+	OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 $(VENV_PYTHON) -m wheat.models.model_comparison
+
+backtest-futures:
+	OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 $(VENV_PYTHON) -m wheat.models.futures_comparison
 
 train:
 	$(VENV_PYTHON) -m wheat.models.train

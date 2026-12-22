@@ -37,7 +37,7 @@ CALENDAR_PERIODS = (
 )
 
 
-def _predict_change(
+def predict_change(
     algorithm: str, features: np.ndarray, changes: np.ndarray, current: np.ndarray
 ) -> float:
     if algorithm == "ridge":
@@ -83,7 +83,7 @@ class FactorModels:
     ) -> float:
         algorithm, feature_set = MODELS[method]
         design = self.features[feature_set]
-        change = _predict_change(
+        change = predict_change(
             algorithm, design[training], changes[training], design[[origin]]
         )
         return float(self.prices.iat[origin]) + change
