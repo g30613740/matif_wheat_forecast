@@ -19,6 +19,7 @@ from wheat.models.forecast import write_csv
 HORIZONS = range(1, 53)
 START = date(2009, 1, 1)
 MIN_TRAIN_MONTHS = 60
+RIDGE_ALPHA = 10.0
 BLOCK_SIZE = 24
 SCORES_CSV = Path("data/processed/matif_factor_backtest.csv")
 MODELS = {
@@ -41,7 +42,7 @@ def _predict_change(
 ) -> float:
     if algorithm == "ridge":
         scaler = StandardScaler().fit(features)
-        model = Ridge(alpha=10.0).fit(scaler.transform(features), changes)
+        model = Ridge(alpha=RIDGE_ALPHA).fit(scaler.transform(features), changes)
         return float(model.predict(scaler.transform(current))[0])
 
     model = lgb.train(
