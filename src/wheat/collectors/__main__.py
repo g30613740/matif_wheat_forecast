@@ -1,7 +1,7 @@
 """Collect public monthly and annual series into SQLite."""
 
 import argparse
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -34,9 +34,16 @@ from wheat.config import (
 from wheat.db.schema import DB_PATH, OBSERVATION_COLUMNS, upsert_observations
 
 
-def collect(raw_dir: Path, db_path: Path, *, refresh: bool = False) -> int:
+def collect(
+    raw_dir: Path,
+    db_path: Path,
+    *,
+    refresh: bool = False,
+    cbr_as_of: date | None = None,
+) -> int:
     loaded_at = datetime.now(UTC)
-    last_complete_month = loaded_at.date().replace(day=1) - timedelta(days=1)
+    cbr_reference_date = cbr_as_of or loaded_at.date()
+    last_complete_month = cbr_reference_date.replace(day=1) - timedelta(days=1)
     cbr_query = urlencode(
         {
             "date_req1": "01/01/1998",
@@ -99,10 +106,16 @@ def main() -> None:
     parser.add_argument("--raw-dir", type=Path, default=RAW_DATA_DIR / "external")
     parser.add_argument("--db", type=Path, default=DB_PATH)
     parser.add_argument(
+        "--cbr-as-of",
+        type=date.fromisoformat,
+        metavar="YYYY-MM-DD",
+        help="use the preceding complete month as the end of the CBR exchange-rate series",
+    )
+    parser.add_argument(
         "--refresh", action="store_true", help="Download fresh copies of source files."
     )
     args = parser.parse_args()
-    count = collect(args.raw_dir, args.db, refresh=args.refresh)
+    count = collect(args.raw_dir, args.db, refresh=args.refresh, cbr_as_of=args.cbr_as_of)
     print(f"Загружено {count} внешних наблюдений в {args.db}.")
 
 
