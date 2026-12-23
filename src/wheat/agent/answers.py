@@ -31,6 +31,7 @@ class ForecastRequest(BaseModel):
     year: int | None = None
     month: str | None = None
     single_month: bool = False
+    naive: bool = False
     shock_percent: float | None = None
 
 
@@ -46,7 +47,7 @@ def _monthly(request: ForecastRequest, db_path: Path, forecast_csv: Path | None)
         end = forecast_next_month(db_path).month
     if end > FORECAST_END:
         raise ValueError(f"Горизонт прогноза заканчивается в {FORECAST_END:%Y-%m}.")
-    if forecast_csv is None:
+    if request.naive or forecast_csv is None:
         path = forecast_path(end, db_path)
         first = path[0]
         return _naive_monthly(
@@ -104,7 +105,7 @@ def _annual(request: ForecastRequest, db_path: Path, forecast_csv: Path | None) 
     if request.year < 1:
         raise ValueError("Укажите корректный календарный год.")
     published = None
-    if forecast_csv is not None:
+    if not request.naive and forecast_csv is not None:
         first = forecast_next_month(db_path)
         if request.year >= first.month.year:
             published = [

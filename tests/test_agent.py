@@ -36,6 +36,11 @@ from wheat.models.forecast import write_csv
             {"intent": "brent", "shock_percent": -12.5},
         ),
         (
+            "Как изменится цена пшеницы, если Brent снизится на 20%?",
+            "brent",
+            {"intent": "brent", "shock_percent": -20},
+        ),
+        (
             "Что будет, если кукуруза подорожает на 20%?",
             "brent",
             {"intent": "unsupported"},
@@ -115,3 +120,9 @@ def test_agent_takes_exact_month_and_annual_average_from_the_same_file(tmp_path)
     assert "2027-12 — 310,00 USD/т" in december["answer"]
     annual = agent.invoke({"question": "Какая средняя цена MATIF в 2028 году?"})
     assert "306,50 USD/т" in annual["answer"]
+    naive_month = agent.invoke({"question": "Каков наивный прогноз на декабрь 2027 года?"})
+    assert "Наивный прогноз MATIF на 2027-12 — 250,00 USD/т" in naive_month["answer"]
+    naive_annual = agent.invoke(
+        {"question": "Какая средняя цена MATIF в 2028 году по наивному прогнозу?"}
+    )
+    assert "250,00 USD/т" in naive_annual["answer"]

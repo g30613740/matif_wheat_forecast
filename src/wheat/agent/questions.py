@@ -25,12 +25,13 @@ END_DATE = re.compile(r"\b(?:до|through|until)\b")
 NEXT_MONTH = re.compile(r"\b(?:следующ\w* месяц\w*|next month)\b")
 BRENT = re.compile(r"\b(?:brent|брент[а-я]*)\b")
 AVERAGE = re.compile(r"\b(?:средн(?:яя|юю|ей|ее|ем)|average|mean)\b")
+NAIVE = re.compile(r"\b(?:наивн\w*|naive)\b")
 WHEAT = re.compile(r"\b(?:matif|пшениц\w*|wheat)\b")
 PRICE = re.compile(r"\b(?:цен\w*|стоить|стоит|price)\b")
 SHOCK = re.compile(r"\b(?:если|what if|shock)\b")
 OTHER_COMMODITY = re.compile(r"\b(?:кукуруз\w*|corn|maize|соя|сои|soybeans)\b")
 DECLINE = re.compile(
-    r"\b(?:упад\w*|сниж\w*|подешев\w*|пада\w*|паден\w*|упал\w*|falls?|drops?|decreas\w*)\b"
+    r"\b(?:упад\w*|сни[жз]\w*|подешев\w*|пада\w*|паден\w*|упал\w*|falls?|drops?|decreas\w*)\b"
 )
 
 
@@ -62,8 +63,9 @@ def grounded_request(question: str, selected: Intent) -> ForecastRequest:
     iso_month = ISO_MONTH.search(text)
     through = END_DATE.search(text)
     explicit_monthly = through or named_month or iso_month or NEXT_MONTH.search(text)
-    if AVERAGE.search(text) or (selected == "annual" and not explicit_monthly):
-        return ForecastRequest(intent="annual", year=year)
+    naive = bool(NAIVE.search(text))
+    if AVERAGE.search(text) or (selected == "annual" and not explicit_monthly and not naive):
+        return ForecastRequest(intent="annual", year=year, naive=naive)
     dated_wheat_price = explicit_monthly and WHEAT.search(text) and PRICE.search(text)
     if (
         selected == "unsupported"
@@ -84,4 +86,5 @@ def grounded_request(question: str, selected: Intent) -> ForecastRequest:
         intent="monthly",
         month=month,
         single_month=bool(named_month or iso_month) and not through,
+        naive=naive,
     )
