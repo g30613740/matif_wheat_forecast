@@ -177,6 +177,23 @@ def score_periods(errors: pd.DataFrame, horizon: int) -> list[dict]:
     ]
 
 
+def check_error_band(predictions: pd.DataFrame, method: str) -> dict:
+    """Measure coverage using only signed errors known at each forecast origin."""
+    errors = predictions["actual"] - predictions[method]
+    known = errors.expanding(min_periods=BLOCK_SIZE)
+    bounds = pd.DataFrame({"lower": known.quantile(0.1), "upper": known.quantile(0.9)})
+    bounds = bounds.reindex(predictions["origin_month"], method="ffill")
+    bounds.index = errors.index
+    latest = errors.quantile([0.1, 0.9])
+    return {
+        "method": method,
+        "q10": latest.loc[0.1],
+        "q90": latest.loc[0.9],
+        "covered": int(errors.between(bounds["lower"], bounds["upper"]).sum()),
+        "evaluated": int(bounds["lower"].count()),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=DB_PATH)
@@ -186,13 +203,13 @@ def main() -> None:
         parser.error("Укажите для CSV путь, отличный от пути базы данных")
     try:
         models = FactorModels(load_factor_history(args.db))
+        long_horizon = max(HORIZONS)
+        predictions = {horizon: models.backtest(horizon) for horizon in HORIZONS}
         scores = pd.DataFrame(
             [
                 row
-                for horizon in HORIZONS
-                for row in score_periods(
-                    absolute_errors(models.backtest(horizon)), horizon
-                )
+                for horizon, sample in predictions.items()
+                for row in score_periods(absolute_errors(sample), horizon)
             ]
         )
         write_csv(
@@ -205,7 +222,7 @@ def main() -> None:
     except (sqlite3.Error, OSError, ValueError) as error:
         parser.error(str(error))
 
-    for horizon in (16, 52):
+    for horizon in (16, long_horizon):
         sample = scores.loc[scores["horizon"] == horizon]
         errors = sample.pivot(index="period", columns="method", values="mae_usd_per_t")
         periods = sample.drop_duplicates("period").set_index("period")
@@ -216,6 +233,15 @@ def main() -> None:
             f"Горизонт {horizon} мес., MAE ({TARGET.unit}), выбран {sample['selected_method'].iat[0]}"
         )
         print(table.to_string(float_format="%.2f", na_rep="—"))
+    long_predictions = predictions[long_horizon]
+    selected = select_method(absolute_errors(long_predictions))
+    methods = dict.fromkeys(("naive", selected))
+    bands = pd.DataFrame(check_error_band(long_predictions, method) for method in methods)
+    print(
+        f"Горизонт {long_horizon} мес., квантили ошибок (факт минус прогноз, {TARGET.unit}). "
+        f"Проверка покрытия с минимум {BLOCK_SIZE} известных ошибок на дату выпуска."
+    )
+    print(bands.to_string(index=False, float_format="%.2f", na_rep="—"))
     print(f"Итоговая таблица — {args.output}")
 
 

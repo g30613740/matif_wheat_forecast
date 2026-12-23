@@ -4,7 +4,8 @@ import pandas as pd
 from wheat.db.schema import OBSERVATION_COLUMNS, upsert_observations
 from wheat.db.wasde import Vintage, store_wasde
 from wheat.features.factors import FEATURE_SETS, load_factor_history
-from wheat.models.factors import METHODS, FactorModels, select_method
+from wheat.models import factors
+from wheat.models.factors import METHODS, FactorModels, check_error_band, select_method
 
 
 def test_factor_cutoffs_exclude_later_reports_and_unreleased_months(tmp_path):
@@ -78,3 +79,23 @@ def test_selection_requires_two_full_blocks_with_strict_improvement():
     assert select_method(errors) == "ridge_matif"
     errors.loc[:23, "ridge_matif"] = 10.0
     assert select_method(errors) == "naive"
+
+
+def test_error_band_excludes_unfinished_targets(monkeypatch):
+    monkeypatch.setattr(factors, "BLOCK_SIZE", 2)
+    targets = pd.date_range("2020-01-01", periods=6, freq="MS")
+    predictions = pd.DataFrame(
+        {
+            "origin_month": targets - pd.offsets.MonthBegin(2),
+            "actual": [100, 100, 200, 200, 200, 200],
+            "naive": 100,
+        },
+        index=targets,
+    )
+    assert check_error_band(predictions, "naive") == {
+        "method": "naive",
+        "q10": 0.0,
+        "q90": 100.0,
+        "covered": 1,
+        "evaluated": 3,
+    }
